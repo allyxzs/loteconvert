@@ -1,0 +1,1 @@
+{"description":"Conversor de imagens em lote no navegador: PNG, JPEG e WebP, com redimensionamento, nomes numerados e download em ZIP. Processamento 100% local.","engines":{"node":">=18"},"name":"loteconvert","private":true,"scripts":{"check":"node --check app.js && node --check naming.js","test":"node --test tests/naming.test.js tests/static.test.js"},"version":"2.1.0"}

@@ -1,7 +1,7 @@
 'use strict';
 const el = id => document.getElementById(id);
 const rows = [];
-const types = {PNG:'image/png',JPEG:'image/jpeg',WebP:'image/webp'};
+const types = LoteCore.TYPES;
 let busy = false;
 function update(){
   el('count').textContent = rows.length ? rows.length+' arquivo(s)' : 'Nenhum arquivo';
@@ -32,7 +32,7 @@ function add(files){
     node.querySelector('b').textContent=file.name;
     node.querySelector('small').textContent=(file.type.split('/')[1]?.toUpperCase() || 'Desconhecido')+' · '+(file.size/1000000).toLocaleString('pt-BR',{maximumFractionDigits:3})+' MB';
     node.querySelector('button').onclick=()=>{if(!busy){rows.splice(rows.indexOf(r),1);dispose(r);update()}};
-    r.ready=Object.values(types).includes(file.type)&&file.size<=15000000;
+    r.ready=LoteCore.isSupported(file.name,file.type)&&file.size<=15000000;
     if(r.ready){r.src=URL.createObjectURL(file);const img=node.querySelector('img');img.loading='lazy';img.src=r.src;r.state.textContent='Na fila'}
     else r.state.textContent=file.size>15000000?'Excede 15 MB.':'Formato incompatível.';
   }
@@ -57,32 +57,30 @@ el('prefix').oninput=options;
 el('convert').onclick=async()=>{
   busy=true;update();el('notice').textContent='';
   const format=el('format').value,mime=types[format],used=new Set();
-  let sequence=0;
-  for(const r of rows.filter(r=>r.ready)){
+  const queue=rows.filter(r=>r.ready);
+  const prefix=LoteCore.sanitizePrefix(el('prefix').value);
+  for(const [index,r] of queue.entries()){
     clearResult(r);const canvas=document.createElement('canvas');
     try{
       r.state.textContent='Lendo imagem…';r.bar.value=15;
       const img=new Image();img.src=r.src;await img.decode();
       if(img.naturalWidth*img.naturalHeight>20000000)throw Error('Excede 20 megapixels.');
-      const limit=el('limit').valueAsNumber;
-      const scale=Number.isFinite(limit)?Math.min(1,limit/Math.max(img.naturalWidth,img.naturalHeight)):1;
-      canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
-      canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+      const size=LoteCore.scaledSize(img.naturalWidth,img.naturalHeight,el('limit').valueAsNumber);
+      canvas.width=size.width;canvas.height=size.height;
       const ctx=canvas.getContext('2d');
       if(format==='JPEG'){ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height)}
       ctx.imageSmoothingQuality="high";ctx.drawImage(img,0,0,canvas.width,canvas.height);r.bar.value=60;r.state.textContent='Convertendo…';
       const blob=await new Promise(resolve=>canvas.toBlob(resolve,mime,Number(el('quality').value)/100));
       if(!blob || blob.type!==mime)throw Error('O navegador não conseguiu gerar '+format+'.');
-      const prefix=el('prefix').value.trim().replace(/[^\p{L}\p{N}_ -]/gu,'_');
-      const stem=prefix ? prefix+'-'+String(++sequence).padStart(3,'0') : r.file.name.replace(/\.[^.]+$/,'').replace(/[\\/:*?"<>|]/g,'_')||'imagem';
-      const ext=format==='JPEG'?'jpg':format.toLowerCase();
-      let name=stem+'.'+ext,i=2;while(used.has(name.toLowerCase()))name=stem+' ('+(i++)+').'+ext;
-      used.add(name.toLowerCase());r.blob=blob;r.url=URL.createObjectURL(blob);
+      const name=LoteCore.outputName({prefix,sequence:index+1,originalName:r.file.name,format,used});
+      r.blob=blob;r.url=URL.createObjectURL(blob);
       r.link.href=r.url;r.link.download=name;r.link.hidden=false;r.bar.value=100;r.state.textContent=name+' · '+canvas.width+' × '+canvas.height+' px · '+Math.ceil(blob.size/1000)+' kB';
-    }catch(e){r.state.textContent=e.name==='Error'?e.message:'Falha ao ler ou converter esta imagem.'}
+    }catch(e){r.bar.value=0;r.state.textContent=e.name==='Error'?e.message:'Falha ao ler ou converter esta imagem.'}
     finally{canvas.width=canvas.height=0}
   }
-  busy=false;update();el('notice').textContent=rows.filter(r=>r.blob).length+' de '+rows.length+' arquivo(s) convertidos.';
+  busy=false;update();
+  const fora=rows.length-queue.length;
+  el('notice').textContent=rows.filter(r=>r.blob).length+' de '+queue.length+' arquivo(s) convertidos.'+(fora?' '+fora+' arquivo(s) incompatível(is) fora da conversão.':'');
 };
 el('zip').onclick=async()=>{
   busy=true;update();
